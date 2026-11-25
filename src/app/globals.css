@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #f4f4f4;
+  color: #16161a;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Sliders : ligne fine + pastille noire */
+input[type="range"].ggs-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+}
+input[type="range"].ggs-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: #16161a;
+}
+input[type="range"].ggs-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: #16161a;
+  border: 0;
+  transition: transform 0.12s ease;
+}
+input[type="range"].ggs-range:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+input[type="range"].ggs-range::-moz-range-track {
+  height: 2px;
+  background: #16161a;
+}
+input[type="range"].ggs-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #16161a;
+}
+
+.ggs-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.ggs-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+}
