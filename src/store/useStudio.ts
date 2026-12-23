@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { DEFAULT_ANIMATION, type AnimationSettings } from "@/core/animation";
-import { GRADIENT_PRESETS, type Gradient3, type GradientSpace } from "@/core/gradient";
+import { DEFAULT_STOPS, GRADIENT_PRESETS, type Gradient3, type GradientSpace, type GradientStops } from "@/core/gradient";
 import { snapSteps, type Directions, type Pt, type View } from "@/core/grid";
 import {
   eraseCells,
@@ -49,6 +49,7 @@ interface StudioState {
   metaball: MetaballLayerSettings;
   space: GradientSpace;
   colors: Gradient3;
+  stops: GradientStops;
   customPresets: Gradient3[];
   animation: AnimationSettings;
   grid: GridSettings;
@@ -64,6 +65,7 @@ interface StudioState {
   setSpace: (space: GradientSpace) => void;
   setAnimation: (patch: Partial<AnimationSettings>) => void;
   setColors: (colors: Gradient3) => void;
+  setStops: (stops: GradientStops) => void;
   addPreset: () => void;
   togglePanel: (id: string) => void;
   setView: (v: View) => void;
@@ -88,6 +90,7 @@ interface StudioState {
   redo: () => void;
   toggleVisible: (id: number) => void;
   toggleLock: (id: number) => void;
+  moveStroke: (id: number, targetId: number, place: "above" | "below") => void;
   selectStroke: (id: number, additive: boolean) => void;
   clearAll: () => void;
   serialize: () => ProjectFile;
@@ -109,6 +112,7 @@ function syncFromStroke(st: Stroke | undefined, s: StudioState): Partial<StudioS
   if (!st) return {};
   return {
     colors: st.colors,
+    stops: st.stops ?? s.stops,
     ...(st.renderMode ? { renderMode: st.renderMode } : {}),
     ...(st.solid ? { solid: st.solid } : {}),
     ...(st.metaball ? { metaball: st.metaball } : {}),
@@ -132,16 +136,37 @@ export const useStudio = create<StudioState>((set, get) => ({
   metaball: { ...DEFAULT_META_LAYER },
   space: "local",
   colors: GRADIENT_PRESETS[0],
+  stops: [...DEFAULT_STOPS] as GradientStops,
   customPresets: [],
   animation: { ...DEFAULT_ANIMATION },
-  grid: { size: 48, show: true, color: "#d9d9d9", background: "#F4F4F4", quality: 1 },
-  view: { cx: 0, cy: 0, zoom: 1 },
-  panels: { shape: true, colors: true, animation: false, canvas: false, layers: true },
+  grid: { cols: 16, rows: 16, size: 40, show: true, border: true, color: "#d9d9d9", background: "#F4F4F4", quality: 1 },
+  view: { cx: 8, cy: 8, zoom: 1 },
+  panels: { shape: true, colors: true, animation: true, canvas: true, export: true, layers: true },
 
   set: (patch) => set(patch),
-  setGrid: (patch) => set((s) => ({ grid: { ...s.grid, ...patch } })),
+  setGrid: (patch) =>
+    set((s) => {
+      const grid = { ...s.grid, ...patch };
+      const cols = grid.cols ?? 16;
+      const rows = grid.rows ?? 16;
+      return {
+        grid,
+        view: { ...s.view, cx: cols / 2, cy: rows / 2 },
+      };
+    }),
   setAnimation: (patch) => set((s) => ({ animation: { ...s.animation, ...patch } })),
-  setView: (view) => set({ view }),
+  setView: (view) =>
+    set((s) => {
+      const cols = s.grid.cols ?? 16;
+      const rows = s.grid.rows ?? 16;
+      return {
+        view: {
+          cx: cols / 2,
+          cy: rows / 2,
+          zoom: Math.min(4, Math.max(0.25, view.zoom)),
+        },
+      };
+    }),
   togglePanel: (id) => set((s) => ({ panels: { ...s.panels, [id]: !s.panels[id] } })),
 
   setRenderMode: (mode) => {
@@ -238,6 +263,29 @@ export const useStudio = create<StudioState>((set, get) => ({
     });
   },
 
+  setStops: (stops) => {
+    const s = get();
+    const next: GradientStops = [
+      Math.min(1, Math.max(0, stops[0])),
+      Math.min(1, Math.max(0, stops[1])),
+      Math.min(1, Math.max(0, stops[2])),
+    ];
+    const targets = s.strokes.filter((st) => s.selection.includes(st.id) && !st.locked);
+    if (targets.length === 0) {
+      set({ stops: next });
+      return;
+    }
+    const now = Date.now();
+    const coalesce = now - lastStyleEdit < 900;
+    lastStyleEdit = now;
+    set({
+      stops: next,
+      strokes: s.strokes.map((st) => (s.selection.includes(st.id) && !st.locked ? { ...st, stops: next } : st)),
+      past: coalesce ? s.past : pushHistory(s.past, s.strokes),
+      future: [],
+    });
+  },
+
   addPreset: () => set((s) => ({ customPresets: [...s.customPresets, s.colors] })),
 
   beginGesture: () => {
@@ -284,6 +332,7 @@ export const useStudio = create<StudioState>((set, get) => ({
           name: `Tracé ${id}`,
           points: [{ x, y }],
           colors: s.colors,
+          stops: [...s.stops] as GradientStops,
           visible: true,
           locked: false,
           renderMode: s.renderMode,
@@ -326,7 +375,7 @@ export const useStudio = create<StudioState>((set, get) => ({
     const hit = hitTest(s.strokes, x, y);
     if (!hit || hit.locked) return;
     set({
-      strokes: s.strokes.map((q) => (q.id === hit.id ? { ...q, colors: s.colors } : q)),
+      strokes: s.strokes.map((q) => (q.id === hit.id ? { ...q, colors: s.colors, stops: [...s.stops] as GradientStops } : q)),
       selection: [hit.id],
     });
   },
@@ -471,6 +520,19 @@ export const useStudio = create<StudioState>((set, get) => ({
       future: [],
     });
   },
+  moveStroke: (id, targetId, place) => {
+    if (id === targetId) return;
+    const s = get();
+    const moving = s.strokes.find((q) => q.id === id);
+    if (!moving) return;
+    const rest = s.strokes.filter((q) => q.id !== id);
+    const tIdx = rest.findIndex((q) => q.id === targetId);
+    if (tIdx < 0) return;
+    const insertAt = place === "above" ? tIdx + 1 : tIdx;
+    const next = [...rest.slice(0, insertAt), moving, ...rest.slice(insertAt)];
+    if (next.every((q, i) => q.id === s.strokes[i].id)) return;
+    set({ strokes: next, past: pushHistory(s.past, s.strokes), future: [] });
+  },
   selectStroke: (id, additive) =>
     set((s) => {
       const nextSel = additive
@@ -506,6 +568,7 @@ export const useStudio = create<StudioState>((set, get) => ({
         solid: s.solid,
         metaball: s.metaball,
         colors: s.colors,
+        stops: s.stops,
         animation: s.animation,
         grid: s.grid,
       },
@@ -527,26 +590,31 @@ export const useStudio = create<StudioState>((set, get) => ({
       thickness: (st.metaball as MetaballLayerSettings | undefined)?.thickness ?? st.thickness ?? DEFAULT_META_LAYER.thickness,
       gradientBy: (st.metaball as MetaballLayerSettings | undefined)?.gradientBy ?? st.gradientBy ?? DEFAULT_META_LAYER.gradientBy,
     };
+    const stops: GradientStops = st.stops ?? [...DEFAULT_STOPS] as GradientStops;
     const strokes: Stroke[] = p.strokes.map((q) => ({
       ...q,
+      stops: q.stops ?? [...stops] as GradientStops,
       renderMode: q.renderMode ?? st.renderMode ?? "solid",
       solid: q.solid ?? { ...solid },
       metaball: q.metaball ?? { ...metaball },
       space: q.space ?? st.space ?? "local",
     }));
+    const cols = st.grid.cols ?? 16;
+    const rows = st.grid.rows ?? 16;
     set({
-      dirs: st.dirs,
+      dirs: st.dirs === 4 ? 4 : 8,
       intersection: st.intersection,
       renderMode: st.renderMode,
       solid,
       metaball,
       space: st.space,
       colors: st.colors,
+      stops,
       animation: st.animation,
-      grid: st.grid,
+      grid: { ...st.grid, cols, rows, border: st.grid.border ?? true },
       strokes,
       nextId: p.nextId ?? strokes.reduce((m, q) => Math.max(m, q.id), 0) + 1,
-      view: p.view ?? { cx: 0, cy: 0, zoom: 1 },
+      view: { cx: cols / 2, cy: rows / 2, zoom: p.view?.zoom ?? 1 },
       selection: [],
       past: [],
       future: [],

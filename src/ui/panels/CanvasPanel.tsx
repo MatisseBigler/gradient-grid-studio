@@ -1,15 +1,16 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { MAX_ZOOM, MIN_ZOOM } from "@/core/grid";
-import { exportGIF } from "@/export/gif";
-import { exportMP4 } from "@/export/mp4";
-import { downloadBlob, stamp } from "@/export/download";
-import { exportPNG } from "@/export/png";
-import { parseProject, serializeProject } from "@/export/project";
-import { buildSVG } from "@/export/svg";
+import { computeFitZoom } from "@/core/grid";
 import { useStudio } from "@/store/useStudio";
-import { Panel, Row, Segmented, Slider, Switch } from "./controls";
+import { CanvasIcon } from "../icons";
+import { Panel, Row, Slider, Switch } from "./controls";
+
+const FORMAT_PRESETS = [
+  { id: "1:1", label: "1:1", cols: 16, rows: 16 },
+  { id: "4:3", label: "4:3", cols: 20, rows: 15 },
+  { id: "16:9", label: "16:9", cols: 24, rows: 14 },
+  { id: "9:16", label: "9:16", cols: 14, rows: 24 },
+] as const;
 
 function ColorChip({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
@@ -32,98 +33,105 @@ function ColorChip({ label, value, onChange }: { label: string; value: string; o
 
 export function CanvasPanel() {
   const s = useStudio();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const cols = s.grid.cols ?? 16;
+  const rows = s.grid.rows ?? 16;
+  const activePreset = FORMAT_PRESETS.find((p) => p.cols === cols && p.rows === rows)?.id ?? "";
 
-  const run = async (label: string, fn: () => Promise<void> | void) => {
-    setError(null);
-    setBusy(label);
-    try {
-      await fn();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
+  const fitCanvas = (nextCols = cols, nextRows = rows, nextSize = s.grid.size) => {
+    const w = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const h = typeof window !== "undefined" ? window.innerHeight : 800;
+    const stageW = w >= 768 ? Math.max(240, w - 456) : w;
+    s.setView({
+      cx: nextCols / 2,
+      cy: nextRows / 2,
+      zoom: computeFitZoom(nextCols, nextRows, nextSize, stageW, h),
+    });
   };
-  const empty = s.strokes.length === 0;
-  const btn =
-    "rounded-full border-2 border-ink px-3 py-1 text-[13px] font-semibold transition-colors hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-35";
 
   return (
-    <Panel id="canvas" title="Canvas">
-      <Slider label="Grille" value={s.grid.size} min={16} max={120} onChange={(v) => s.setGrid({ size: v })} format={(v) => `${v}px`} />
-      <Switch label="Afficher" checked={s.grid.show} onChange={(v) => s.setGrid({ show: v })} />
+    <Panel id="canvas" title="Canvas" icon={<CanvasIcon />}>
+      <div className="space-y-3 rounded-xl border-2 border-ink/15 bg-black/[0.03] p-2.5">
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide opacity-65">
+          <span>Dimensions</span>
+          <span className="font-mono">
+            {cols}×{rows} · {cols * s.grid.size}×{rows * s.grid.size}px
+          </span>
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {FORMAT_PRESETS.map((p) => {
+            const active = activePreset === p.id;
+            return (
+              <button
+                key={p.id}
+                onClick={() => {
+                  s.setGrid({ cols: p.cols, rows: p.rows });
+                  fitCanvas(p.cols, p.rows, s.grid.size);
+                }}
+                className={`rounded-full border-2 border-ink py-1 text-[12px] font-semibold transition-colors ${
+                  active ? "bg-ink text-white" : "hover:bg-black/5"
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+        <Slider
+          label="Largeur"
+          value={cols}
+          min={4}
+          max={48}
+          onChange={(v) => s.setGrid({ cols: v })}
+          format={(v) => `${v} col`}
+        />
+        <Slider
+          label="Hauteur"
+          value={rows}
+          min={4}
+          max={48}
+          onChange={(v) => s.setGrid({ rows: v })}
+          format={(v) => `${v} lig`}
+        />
+      </div>
+
+      <Slider
+        label="Cellule"
+        value={s.grid.size}
+        min={16}
+        max={80}
+        onChange={(v) => s.setGrid({ size: v })}
+        format={(v) => `${v}px`}
+      />
+      <Switch label="Grille" checked={s.grid.show} onChange={(v) => s.setGrid({ show: v })} />
+      <Switch label="Bordure" checked={s.grid.border !== false} onChange={(v) => s.setGrid({ border: v })} />
       <ColorChip label="Couleur grille" value={s.grid.color} onChange={(v) => s.setGrid({ color: v })} />
       <ColorChip label="Fond" value={s.grid.background} onChange={(v) => s.setGrid({ background: v })} />
-      <Slider
-        label="Zoom"
-        value={Math.log2(s.view.zoom)}
-        min={Math.log2(MIN_ZOOM)}
-        max={Math.log2(MAX_ZOOM)}
-        step={0.01}
-        onChange={(v) => s.setView({ ...s.view, zoom: 2 ** v })}
-        format={() => `${Math.round(s.view.zoom * 100)}%`}
-      />
-      <Segmented
-        label="Qualité"
-        value={s.grid.quality}
-        options={[
-          { value: 0.5, label: "½×" },
-          { value: 1, label: "1×" },
-          { value: 2, label: "2×" },
-        ]}
-        onChange={(v) => s.setGrid({ quality: v })}
-      />
 
-      <div className="space-y-2 border-t-2 border-ink pt-3">
-        <span className="text-[12px] font-bold uppercase tracking-wide">Export</span>
-        <div className="flex flex-wrap gap-1.5">
-          <button className={btn} disabled={empty || !!busy} onClick={() => run("PNG", () => exportPNG(s.serialize(), performance.now() / 1000))}>
-            PNG
-          </button>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-medium">Zoom</span>
           <button
-            className={btn}
-            disabled={empty || !!busy}
-            onClick={() => run("SVG", () => downloadBlob(new Blob([buildSVG(s.serialize())], { type: "image/svg+xml" }), `gradient-grid-${stamp()}.svg`))}
+            onClick={() => fitCanvas()}
+            className="rounded-full border border-ink/50 px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-ink hover:text-white"
           >
-            SVG
-          </button>
-          <button className={btn} disabled={empty || !!busy} onClick={() => run("GIF", () => exportGIF(s.serialize(), (p) => setBusy(`GIF ${Math.round(p * 100)}%`)))}>
-            GIF
-          </button>
-          <button className={btn} disabled={empty || !!busy} onClick={() => run("MP4", () => exportMP4(s.serialize(), (p) => setBusy(`MP4 ${Math.round(p * 100)}%`)))}>
-            MP4
-          </button>
-          <button
-            className={btn}
-            disabled={!!busy}
-            onClick={() => run("JSON", () => downloadBlob(new Blob([serializeProject(s.serialize())], { type: "application/json" }), `gradient-grid-${stamp()}.json`))}
-          >
-            JSON
-          </button>
-          <button className={btn} disabled={!!busy} onClick={() => fileRef.current?.click()}>
-            Importer
+            Adapter à la vue
           </button>
         </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            run("Import", async () => s.loadProject(parseProject(await file.text())));
-          }}
-        />
-        {busy && <p className="text-[12px] font-medium opacity-70">Export en cours… {busy}</p>}
-        {error && <p className="text-[12px] font-medium text-red-700">{error}</p>}
-        <p className="text-[11px] leading-snug opacity-60">
-          SVG : tracés et dégradés vectoriels (metaball via filtre). GIF et MP4 : boucle de l'animation courante.
-        </p>
+        <div className="flex items-center gap-2">
+          <input
+            type="range"
+            className="ggs-range"
+            min={Math.log2(0.25)}
+            max={Math.log2(4)}
+            step={0.01}
+            value={Math.log2(Math.min(4, Math.max(0.25, s.view.zoom)))}
+            onChange={(e) => s.setView({ ...s.view, zoom: 2 ** Number(e.target.value) })}
+            aria-label="Zoom"
+          />
+          <span className="w-10 shrink-0 text-right font-mono text-[11px] tabular-nums opacity-70">
+            {Math.round(s.view.zoom * 100)}%
+          </span>
+        </div>
       </div>
     </Panel>
   );

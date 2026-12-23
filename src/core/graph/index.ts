@@ -4,7 +4,7 @@
  * Le dessin n'est jamais une image : tout reste exploitable mathématiquement.
  */
 import { cellKey, keyX, keyY, type Pt } from "../grid";
-import type { Gradient3, GradientSpace } from "../gradient";
+import type { Gradient3, GradientSpace, GradientStops } from "../gradient";
 import type { MetaballLayerSettings, RenderMode, SolidSettings } from "../project";
 
 export interface Stroke {
@@ -12,6 +12,8 @@ export interface Stroke {
   name: string;
   points: Pt[];
   colors: Gradient3;
+  /** Positions des 3 stops du dégradé dans [0, 1]. */
+  stops?: GradientStops;
   visible: boolean;
   locked: boolean;
   /** Per-layer rendering & shape settings (optional for backward compatibility). */

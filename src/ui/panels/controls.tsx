@@ -7,7 +7,17 @@ import { ChevronIcon } from "../icons";
 import { useStudio } from "@/store/useStudio";
 
 /** Panneau flottant repliable (style des maquettes : titre en capitales + chevron). */
-export function Panel({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+export function Panel({
+  id,
+  title,
+  icon,
+  children,
+}: {
+  id: string;
+  title: string;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
   const open = useStudio((s) => s.panels[id]);
   const toggle = useStudio((s) => s.togglePanel);
   return (
@@ -17,7 +27,10 @@ export function Panel({ id, title, children }: { id: string; title: string; chil
         className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[17px] font-extrabold uppercase tracking-tight"
         aria-expanded={open}
       >
-        {title}
+        <span className="flex items-center gap-2">
+          {icon && <span className="shrink-0 opacity-85">{icon}</span>}
+          {title}
+        </span>
         <ChevronIcon open={open} />
       </button>
       <AnimatePresence initial={false}>
@@ -39,8 +52,8 @@ export function Panel({ id, title, children }: { id: string; title: string; chil
 
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="w-[92px] shrink-0 text-[14px] font-medium">{label}</span>
+    <div className="flex items-center gap-2">
+      <span className="w-[86px] shrink-0 text-[13px] font-medium leading-tight">{label}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
@@ -93,20 +106,21 @@ export function Segmented<T extends string | number>({
 }: {
   label?: string;
   value: T;
-  options: Array<{ value: T; label: string }>;
+  options: Array<{ value: T; label: string; icon?: ReactNode }>;
   onChange: (v: T) => void;
 }) {
+  const compact = options.length >= 3;
   const body = (
-    <div className="flex gap-0.5 rounded-full border-2 border-ink p-[3px]">
+    <div className="flex w-full gap-0.5 rounded-full border-2 border-ink p-[3px]">
       {options.map((o) => {
         const active = o.value === value;
         return (
           <button
             key={String(o.value)}
             onClick={() => onChange(o.value)}
-            className={`relative flex-1 rounded-full px-2 py-[5px] text-[13px] font-medium transition-colors ${
-              active ? "text-white" : "text-ink hover:bg-black/5"
-            }`}
+            className={`relative flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full py-[5px] font-medium transition-colors ${
+              compact ? "px-2 text-[12px]" : "px-2.5 text-[13px]"
+            } ${active ? "text-white" : "text-ink hover:bg-black/5"}`}
           >
             {active && (
               <motion.span
@@ -115,13 +129,23 @@ export function Segmented<T extends string | number>({
                 transition={{ type: "spring", stiffness: 520, damping: 38 }}
               />
             )}
+            {o.icon && <span className="relative shrink-0">{o.icon}</span>}
             <span className="relative">{o.label}</span>
           </button>
         );
       })}
     </div>
   );
-  return label ? <Row label={label}>{body}</Row> : body;
+  if (!label) return body;
+  if (options.length >= 3) {
+    return (
+      <div className="space-y-1.5">
+        <span className="block text-[13px] font-medium">{label}</span>
+        {body}
+      </div>
+    );
+  }
+  return <Row label={label}>{body}</Row>;
 }
 
 export function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {

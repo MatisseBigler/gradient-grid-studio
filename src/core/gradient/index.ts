@@ -1,6 +1,9 @@
 /** Dégradés : palettes à 3 couleurs, conversions de couleur, presets. */
 
 export type Gradient3 = [string, string, string];
+export type GradientStops = [number, number, number];
+
+export const DEFAULT_STOPS: GradientStops = [0, 0.5, 1];
 
 /** Espace de calcul du dégradé. */
 export type GradientSpace = "local" | "world" | "radial" | "noise";
@@ -74,17 +77,31 @@ export function hsvToRgb(h: number, s: number, v: number): RGB {
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
-/** Échantillonne la palette (stops à 0, 0.5, 1). Même formule que le shader. */
-export function sampleGradient(stops: Gradient3, t: number): RGB {
-  const c = stops.map(hexToRgb);
+/** Trie les 3 stops (couleur + position) par position croissante. */
+export function orderedStops(colors: Gradient3, stops: GradientStops = DEFAULT_STOPS): Array<{ pos: number; color: string }> {
+  return [0, 1, 2]
+    .map((i) => ({ pos: Math.min(1, Math.max(0, stops[i])), color: colors[i] }))
+    .sort((a, b) => a.pos - b.pos);
+}
+
+/** Échantillonne la palette (stops par défaut à 0, 0.5, 1). Même formule que le shader. */
+export function sampleGradient(colors: Gradient3, t: number, stops: GradientStops = DEFAULT_STOPS): RGB {
+  const ordered = orderedStops(colors, stops);
+  const c = ordered.map((s) => hexToRgb(s.color));
+  const p = ordered.map((s) => s.pos);
   const u = Math.min(1, Math.max(0, t));
-  const [a, b, k] = u < 0.5 ? [c[0], c[1], u * 2] : [c[1], c[2], (u - 0.5) * 2];
+  if (u <= p[0]) return c[0];
+  if (u >= p[2]) return c[2];
+  const [a, b, p0, p1] = u <= p[1] ? [c[0], c[1], p[0], p[1]] : [c[1], c[2], p[1], p[2]];
+  const span = p1 - p0;
+  const k = span < 1e-6 ? 0 : (u - p0) / span;
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
 /** Dégradé CSS pour les aperçus d'interface. */
-export function stopsToCss(stops: Gradient3, angle = 90): string {
-  return `linear-gradient(${angle}deg, ${stops[0]}, ${stops[1]}, ${stops[2]})`;
+export function stopsToCss(colors: Gradient3, angle = 90, stops: GradientStops = DEFAULT_STOPS): string {
+  const ordered = orderedStops(colors, stops);
+  return `linear-gradient(${angle}deg, ${ordered.map((s) => `${s.color} ${(s.pos * 100).toFixed(1)}%`).join(", ")})`;
 }
 
 export const sameStops = (a: Gradient3, b: Gradient3): boolean =>

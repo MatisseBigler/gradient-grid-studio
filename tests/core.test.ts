@@ -1,12 +1,13 @@
 /* Tests du moteur (sans navigateur) : `npm test` */
 import assert from "node:assert/strict";
 import { DEFAULT_ANIMATION } from "../src/core/animation";
-import { sampleGradient } from "../src/core/gradient";
+import { sampleGradient, stopsToCss } from "../src/core/gradient";
 import { buildGraph, components, eraseCells, findEndpointStroke, hitTest, intersections, type Stroke } from "../src/core/graph";
-import { cellKey, snapSteps, zoomAt } from "../src/core/grid";
+import { cellKey, clampCell, computeFitZoom, inCanvas, snapSteps, zoomAt } from "../src/core/grid";
 import { DEFAULT_METABALL, fieldKernel } from "../src/core/metaball";
 import { buildPoints, buildSegments, computeRuns, pathLength } from "../src/core/path";
 import type { ProjectFile } from "../src/core/project";
+import { buildScene, FLOATS_PER_INSTANCE } from "../src/core/render/scene";
 import { sdSegment } from "../src/core/sdf";
 import { buildSVG } from "../src/export/svg";
 import { parseProject, serializeProject } from "../src/export/project";
@@ -182,6 +183,71 @@ test("projet JSON : aller-retour", () => {
   const back = parseProject(serializeProject(project));
   assert.deepEqual(back, project);
   assert.throws(() => parseProject('{"app":"autre"}'));
+});
+
+test("canvas borné : clampCell, inCanvas, computeFitZoom et clip SVG", () => {
+  assert.equal(inCanvas({ x: 0, y: 0 }, 16, 16), true);
+  assert.equal(inCanvas({ x: 16, y: 0 }, 16, 16), false);
+  assert.deepEqual(clampCell({ x: -3, y: 20 }, 16, 16), { x: 0, y: 15 });
+  const fit = computeFitZoom(24, 16, 40, 1000, 800);
+  assert.ok(fit > 0.25 && fit <= 4);
+  const bounded: ProjectFile = {
+    ...project,
+    settings: {
+      ...project.settings,
+      grid: { ...project.settings.grid, cols: 10, rows: 8 },
+    },
+  };
+  const svg = buildSVG(bounded);
+  assert.ok(svg.includes('clip-path="url(#canvas-clip)"'));
+  assert.ok(svg.includes('width="640" height="512"'));
+});
+
+test("stops de dégradé personnalisés et joints en onglet", () => {
+  assert.deepEqual(sampleGradient(["#ff0000", "#00ff00", "#0000ff"], 0.25, [0, 0.25, 1]), [0, 255, 0]);
+  assert.ok(stopsToCss(["#ff0000", "#00ff00", "#0000ff"], 90, [0, 0.2, 1]).includes("20.0%"));
+  // Réordonnement automatique si un stop dépasse un autre
+  assert.deepEqual(sampleGradient(["#ff0000", "#00ff00", "#0000ff"], 0.25, [0, 1, 0.25]), [0, 0, 255]);
+
+  const sc = buildScene([stroke(1, [[0, 0], [1, 0], [2, 0], [3, 1]])], {
+    mode: "solid",
+    solid: { roundness: 0, thickness: 1, gradientBy: "path" },
+    metaball: DEFAULT_METABALL,
+    space: "local",
+    stops: [0.1, 0.4, 0.9],
+  });
+  assert.equal(sc.solidCount, 2);
+  // Stop positions stored in palette alpha byte
+  assert.equal(sc.palette[3], Math.round(0.1 * 255));
+  assert.equal(sc.palette[7], Math.round(0.4 * 255));
+  assert.equal(sc.palette[11], Math.round(0.9 * 255));
+  // Segment 0: free start (0,0), joined end (!= 0)
+  assert.equal(sc.instances[13], 0);
+  assert.equal(sc.instances[14], 0);
+  assert.ok(Math.hypot(sc.instances[15], sc.instances[16]) > 0.99);
+  // Segment 1: opposite inward normal at start, free end (0,0)
+  const o1 = FLOATS_PER_INSTANCE;
+  assert.ok(Math.abs(sc.instances[o1 + 13] + sc.instances[15]) < 1e-6);
+  assert.ok(Math.abs(sc.instances[o1 + 14] + sc.instances[16]) < 1e-6);
+  assert.equal(sc.instances[o1 + 15], 0);
+  assert.equal(sc.instances[o1 + 16], 0);
+});
+
+test("ordre Z entrelacé : lots consécutifs solide / metaball / solide", () => {
+  const s1: Stroke = { ...stroke(1, [[0, 0], [1, 0]]), renderMode: "solid" };
+  const s2: Stroke = { ...stroke(2, [[0, 0], [1, 0]]), renderMode: "metaball" };
+  const s3: Stroke = { ...stroke(3, [[0, 0], [1, 0]]), renderMode: "solid" };
+  const sc = buildScene([s1, s2, s3], {
+    mode: "solid",
+    solid: { roundness: 100, thickness: 1, gradientBy: "path" },
+    metaball: DEFAULT_METABALL,
+    space: "local",
+  });
+  assert.deepEqual(sc.batches, [
+    { mode: "solid", offset: 0, count: 1 },
+    { mode: "metaball", offset: 1, count: 1 },
+    { mode: "solid", offset: 2, count: 1 },
+  ]);
 });
 
 console.log(`\n${passed} tests OK`);

@@ -13,20 +13,22 @@ export interface Exporter {
   dispose: () => void;
 }
 
-/** Dimensions d'export : cadrage sur le dessin avec une marge d'une cellule. */
+/** Dimensions d'export : cadrage sur le canvas imposé (ou sur le dessin pour les projets hérités). */
 export function exportSize(project: ProjectFile, cellPx: number, maxSide: number) {
+  const { cols, rows } = project.settings.grid;
+  const bounded = typeof cols === "number" && cols > 0 && typeof rows === "number" && rows > 0;
   const bb = bboxOf(project.strokes) ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 };
-  const bw = bb.maxX - bb.minX + 2;
-  const bh = bb.maxY - bb.minY + 2;
+  const bw = bounded ? cols : bb.maxX - bb.minX + 2;
+  const bh = bounded ? rows : bb.maxY - bb.minY + 2;
   const k = Math.min(1, maxSide / (Math.max(bw, bh) * cellPx));
   const ppu = cellPx * k;
   // Dimensions paires (requis par H.264).
   const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
-  return { width: even(bw * ppu), height: even(bh * ppu), ppu, bb, bw, bh };
+  return { width: even(bw * ppu), height: even(bh * ppu), ppu, bb, bw, bh, bounded };
 }
 
 export function createExporter(project: ProjectFile, cellPx = 64, maxSide = 4096): Exporter {
-  const { width, height, ppu, bb } = exportSize(project, cellPx, maxSide);
+  const { width, height, ppu, bb, bw, bh, bounded } = exportSize(project, cellPx, maxSide);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -39,10 +41,11 @@ export function createExporter(project: ProjectFile, cellPx = 64, maxSide = 4096
       solid,
       metaball: st.metaball,
       space: st.space,
+      stops: st.stops,
     })
   );
-  const cx = (bb.minX + bb.maxX) / 2;
-  const cy = (bb.minY + bb.maxY) / 2;
+  const cx = bounded ? bw / 2 : (bb.minX + bb.maxX) / 2;
+  const cy = bounded ? bh / 2 : (bb.minY + bb.maxY) / 2;
   return {
     width,
     height,
@@ -54,9 +57,11 @@ export function createExporter(project: ProjectFile, cellPx = 64, maxSide = 4096
         cx,
         cy,
         ppu,
+        canvasSize: bounded ? [bw, bh] : undefined,
         background: st.grid.background,
         gridColor: st.grid.color,
         showGrid: false,
+        showBorder: false,
         animation: st.animation,
         time,
       });

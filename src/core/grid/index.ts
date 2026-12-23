@@ -37,6 +37,29 @@ export const keyY = (k: number): number => (k % STRIDE) - OFFSET;
 
 export const cellOf = (wx: number, wy: number): Pt => ({ x: Math.floor(wx), y: Math.floor(wy) });
 
+export const inCanvas = (p: Pt, cols: number, rows: number): boolean =>
+  p.x >= 0 && p.x < cols && p.y >= 0 && p.y < rows;
+
+export const clampCell = (p: Pt, cols: number, rows: number): Pt => ({
+  x: Math.max(0, Math.min(cols - 1, p.x)),
+  y: Math.max(0, Math.min(rows - 1, p.y)),
+});
+
+/** Zoom permettant d'afficher tout le canvas imposé avec une marge confortable. */
+export function computeFitZoom(
+  cols: number,
+  rows: number,
+  cellPx: number,
+  stageW: number,
+  stageH: number,
+  marginPx = 72
+): number {
+  const availW = Math.max(120, stageW - marginPx);
+  const availH = Math.max(120, stageH - marginPx);
+  const raw = Math.min(availW / (cols * cellPx), availH / (rows * cellPx));
+  return Math.min(4, Math.max(0.25, Math.round(raw * 100) / 100));
+}
+
 export function screenToWorld(
   sx: number,
   sy: number,

@@ -1,7 +1,29 @@
 "use client";
 
 import { useStudio } from "@/store/useStudio";
+import { ShapeIcon } from "../icons";
 import { Panel, Row, Segmented, Slider } from "./controls";
+
+/** Mini pictogrammes pour illustrer le mode de dégradé en rendu Solide. */
+const GradSegmentGlyph = () => (
+  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+    <path d="M2 10L6.5 4L12 4" />
+    <circle cx="6.5" cy="4" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+const GradCellGlyph = () => (
+  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <rect x="2" y="4.5" width="4" height="5" rx="1" />
+    <rect x="8" y="4.5" width="4" height="5" rx="1" />
+  </svg>
+);
+
+const GradPathGlyph = () => (
+  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M2 10C4 10 4 4 7 4C10 4 10 10 12 10" />
+  </svg>
+);
 
 export function ShapePanel() {
   const activeStroke = useStudio((s) =>
@@ -31,7 +53,7 @@ export function ShapePanel() {
         : "Nouveau tracé";
 
   return (
-    <Panel id="shape" title="Forme">
+    <Panel id="shape" title="Forme" icon={<ShapeIcon />}>
       <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide opacity-60">
         <span>Cible</span>
         <span>{scopeLabel}</span>
@@ -69,9 +91,9 @@ export function ShapePanel() {
             label="Dégradé"
             value={solid.gradientBy}
             options={[
-              { value: "segment", label: "Segment" },
-              { value: "cell", label: "Cellule" },
-              { value: "path", label: "Chemin" },
+              { value: "segment", label: "Segment", icon: <GradSegmentGlyph /> },
+              { value: "cell", label: "Cellule", icon: <GradCellGlyph /> },
+              { value: "path", label: "Chemin", icon: <GradPathGlyph /> },
             ]}
             onChange={(v) => setSolid({ gradientBy: v })}
           />
@@ -114,16 +136,6 @@ export function ShapePanel() {
             onChange={(v) => setMetaball({ threshold: v })}
             format={(v) => v.toFixed(2)}
           />
-          <Segmented
-            label="Dégradé"
-            value={meta.gradientBy}
-            options={[
-              { value: "segment", label: "Segment" },
-              { value: "cell", label: "Cellule" },
-              { value: "path", label: "Chemin" },
-            ]}
-            onChange={(v) => setMetaball({ gradientBy: v })}
-          />
         </div>
       )}
 
@@ -136,6 +148,7 @@ export function ShapePanel() {
         ]}
         onChange={(v) => set({ dirs: v })}
       />
+
       <Segmented
         label="Croisement"
         value={intersection}

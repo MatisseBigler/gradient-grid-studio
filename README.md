@@ -15,20 +15,21 @@ npm run build      # build de production
 
 ## Utilisation
 
-- **Pinceau (B)** : cliquer-glisser sur la grille. Le tracé est snappé sur 4 ou 8 directions. Revenir en arrière sur le tracé l'annule pas à pas.
+- **Pinceau (B)** : cliquer-glisser sur la grille du canvas en **4 ou 8 directions** (en mode 8 directions, les diagonales nettes sont priorisées). Maintenez **Maj (Shift)** pour tracer une ligne droite avec aperçu. Revenir en arrière sur le tracé l'annule pas à pas.
 - **Gomme (E)**, **Remplir (F)** : applique les couleurs actuelles au tracé cliqué, **Sélection (V)** (clic, Maj, rectangle), **Déplacer (M)**, **Dupliquer (D)** : glisser un tracé crée une copie. `⌘/Ctrl D` duplique la sélection.
-- **Vue** : molette = zoom sur le curseur, Espace + glisser (ou clic molette) = déplacer. `0` réinitialise.
+- **Vue** : molette = zoom centré sur le canvas. `0` adapte le canvas à la vue.
 - `K` bascule Solide / Metaball, `G` la grille, `⌘/Ctrl Z` annuler, `⇧⌘Z` refaire, `Suppr` efface la sélection.
 
 ## Panneaux
 
 | Panneau | Réglages |
 |---|---|
-| Forme | Roundness 0–100 (masqué en Metaball), Épaisseur, Rendu Solide/Metaball (réglages force, influence, seuil repliés), Dégradé par Segment/Cellule/Chemin, Directions 4/8, Croisement Continue/Restart |
-| Couleurs | Palettes, ajout de palette, 3 couleurs avec sélecteur avancé (HSV, HEX), espace Chemin/Monde/Radial/Bruit |
-| Animation | Flow, Pulse, Liquid, Noise Drift, Breathing : vitesse, intensité, fréquence, direction, boucle |
-| Canvas | Taille de grille, visibilité, couleurs, zoom, qualité, exports PNG / SVG / GIF / MP4 / JSON |
-| Calques | Un calque par tracé : sélection, verrou, visibilité |
+| Forme | Roundness 0–100 (joints en onglet façon ruban à 0, tubes arrondis à 100), Épaisseur, Rendu Solide/Metaball (force, influence, seuil), Dégradé par Segment/Cellule/Chemin (Solide), Directions 4/8, Croisement Continue/Restart |
+| Couleurs | Palettes, ajout de palette, 3 stops de couleur déplaçables sur la barre de dégradé avec sélecteur avancé (HSV, HEX) |
+| Animation | Type (Flow, Pulse, Liquid, Noise Drift, Breathing), espace (Chemin/Monde/Radial/Bruit), vitesse, intensité, fréquence, direction, boucle |
+| Canvas | Dimensions (largeur, hauteur, formats 1:1 / 4:3 / 16:9 / 9:16), taille de cellule, visibilité grille & bordure, couleurs, zoom |
+| Export | Exports PNG / SVG / GIF / MP4, sauvegarde JSON et import de projet |
+| Calques | Un calque par tracé : sélection, réorganisation par glisser-déposer (ordre Z), verrou, visibilité |
 
 **Dégradé par** : *Segment* = chaque segment droit a son propre dégradé ; *Cellule* = chaque cellule a son dégradé complet ; *Chemin* = un seul dégradé continu sur tout le tracé.
 
@@ -62,3 +63,8 @@ Rendu GPU : un quad instancié par segment, avec le SDF d'une boîte arrondie (r
 - MP4 utilise WebCodecs (Chrome, Edge, Safari récents).
 - Roundness agit sur les coins externes et les extrémités ; les angles internes ne s'arrondissent qu'en mode Metaball.
 - Projet non encore testé dans un vrai navigateur avec `npm run dev` : le moteur WebGL et les tests ont été vérifiés en Chromium headless, l'interface React non.
+
+## Crédits
+
+- [Icons from SVG Repo](https://www.svgrepo.com) — https://www.svgrepo.com
+- Collection : [Iconsax Line Oval Icons](https://www.svgrepo.com/collection/iconsax-line-oval-icons/) (`iconsax-line-oval-icons`), par [Iconsax](https://github.com/lusaxweb/iconsax), licence [MIT](https://www.svgrepo.com/page/licensing/#MIT) (voir aussi la fenêtre « À propos & Crédits » dans l'application et [iconProvenance.ts](src/ui/iconProvenance.ts)).

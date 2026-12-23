@@ -1,6 +1,6 @@
 /** Serializable project types (JSON) — shared by the store and all exports. */
 import type { AnimationSettings } from "./animation";
-import type { Gradient3, GradientSpace } from "./gradient";
+import type { Gradient3, GradientSpace, GradientStops } from "./gradient";
 import type { Directions, View } from "./grid";
 import type { Stroke } from "./graph";
 import type { MetaballSettings } from "./metaball";
@@ -30,9 +30,15 @@ export const DEFAULT_SOLID: SolidSettings = {
 };
 
 export interface GridSettings {
+  /** Imposed canvas width in cells (optional for legacy project compatibility). */
+  cols?: number;
+  /** Imposed canvas height in cells (optional for legacy project compatibility). */
+  rows?: number;
   /** Cell size at zoom 1, in CSS pixels. */
   size: number;
   show: boolean;
+  /** Draw crisp frame border around the imposed canvas. */
+  border?: boolean;
   color: string;
   background: string;
   /** Render resolution multiplier (0.5 → 2). */
@@ -52,6 +58,7 @@ export interface ProjectSettings {
   solid?: SolidSettings;
   metaball: MetaballSettings | MetaballLayerSettings;
   colors: Gradient3;
+  stops?: GradientStops;
   animation: AnimationSettings;
   grid: GridSettings;
 }

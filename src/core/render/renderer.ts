@@ -7,7 +7,7 @@
 import { ANIMATION_IDS, type AnimationSettings } from "../animation";
 import { hexToRgb } from "../gradient";
 import { FIELD_FS, FULLSCREEN_VS, GRID_FS, RESOLVE_FS, SHAPE_VS, SOLID_FS } from "./shaders";
-import { FLOATS_PER_INSTANCE, type Scene } from "./scene";
+import { FLOATS_PER_INSTANCE, type RenderBatch, type Scene } from "./scene";
 
 import type { RenderMode } from "../project";
 export type { RenderMode };
@@ -20,9 +20,13 @@ export interface RenderParams {
   cx: number;
   cy: number;
   ppu: number;
+  /** Imposed canvas size in cells ([cols, rows]); omit or [0, 0] for unbounded. */
+  canvasSize?: [number, number];
   background: string;
+  workspaceBg?: string;
   gridColor: string;
   showGrid: boolean;
+  showBorder?: boolean;
   animation: AnimationSettings;
   /** Time in seconds. */
   time: number;
@@ -111,6 +115,10 @@ function setupInstancedVao(
   gl.enableVertexAttribArray(4);
   gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 48);
   gl.vertexAttribDivisor(4, 1);
+  // aMiter: startNormal.xy, endNormal.xy
+  gl.enableVertexAttribArray(5);
+  gl.vertexAttribPointer(5, 4, gl.FLOAT, false, stride, 52);
+  gl.vertexAttribDivisor(5, 1);
 
   gl.bindVertexArray(null);
   return vao;
@@ -126,17 +134,15 @@ export class GradientRenderer {
   private field: Program;
   private resolve: Program;
   private quadBuf: WebGLBuffer;
-  private solidBuf: WebGLBuffer;
-  private metaBuf: WebGLBuffer;
-  private solidVao: WebGLVertexArrayObject;
-  private metaVao: WebGLVertexArrayObject;
+  private instBuf: WebGLBuffer;
+  private instVao: WebGLVertexArrayObject;
   private emptyVao: WebGLVertexArrayObject;
   private paletteTex: WebGLTexture;
   private fieldTex: WebGLTexture | null = null;
   private fbo: WebGLFramebuffer | null = null;
   private fieldSize: [number, number] = [0, 0];
-  private solidCount = 0;
-  private metaCount = 0;
+  private batches: RenderBatch[] = [];
+  private totalCount = 0;
   private bbox: [number, number, number, number] = [0, 0, 1, 1];
 
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
@@ -160,10 +166,8 @@ export class GradientRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-    this.solidBuf = gl.createBuffer() as WebGLBuffer;
-    this.metaBuf = gl.createBuffer() as WebGLBuffer;
-    this.solidVao = setupInstancedVao(gl, this.quadBuf, this.solidBuf);
-    this.metaVao = setupInstancedVao(gl, this.quadBuf, this.metaBuf);
+    this.instBuf = gl.createBuffer() as WebGLBuffer;
+    this.instVao = setupInstancedVao(gl, this.quadBuf, this.instBuf);
 
     this.paletteTex = gl.createTexture() as WebGLTexture;
     gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
@@ -176,28 +180,29 @@ export class GradientRenderer {
   /** Upload scene (strokes → GPU). Call only when drawing or shape settings change. */
   setScene(scene: Scene) {
     const gl = this.gl;
-    this.solidCount = scene.solidCount;
-    this.metaCount = scene.metaCount;
+    this.batches = scene.batches;
+    this.totalCount = scene.count;
     this.bbox = scene.bbox;
 
-    const split = scene.solidCount * FLOATS_PER_INSTANCE;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidBuf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      scene.solidCount > 0 ? scene.instances.subarray(0, split) : new Float32Array(1),
-      gl.DYNAMIC_DRAW
-    );
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.metaBuf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      scene.metaCount > 0 ? scene.instances.subarray(split, split + scene.metaCount * FLOATS_PER_INSTANCE) : new Float32Array(1),
-      gl.DYNAMIC_DRAW
-    );
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, scene.count > 0 ? scene.instances : new Float32Array(1), gl.DYNAMIC_DRAW);
 
     gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 3, scene.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, scene.palette);
+  }
+
+  private bindBatch(offsetInstances: number) {
+    const gl = this.gl;
+    const stride = FLOATS_PER_INSTANCE * 4;
+    const base = offsetInstances * stride;
+    gl.bindVertexArray(this.instVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, base);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, base + 16);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, base + 32);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, base + 48);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, stride, base + 52);
   }
 
   private ensureField(w: number, h: number): boolean {
@@ -224,6 +229,7 @@ export class GradientRenderer {
     p.v2("uRes", r.width, r.height);
     p.v2("uCam", r.cx, r.cy);
     p.f("uPPU", r.ppu);
+    p.v2("uCanvasSize", r.canvasSize?.[0] ?? 0, r.canvasSize?.[1] ?? 0);
   }
 
   private shapeUniforms(p: Program, r: RenderParams, aaPad: number) {
@@ -250,30 +256,31 @@ export class GradientRenderer {
     gl.useProgram(this.grid.prog);
     this.common(this.grid, r);
     const [br, bg, bb] = rgb01(r.background);
+    const [wr, wg, wb] = rgb01(r.workspaceBg ?? "#e2e2e6");
     const [gr, gg, gb] = rgb01(r.gridColor);
     this.grid.v3("uBg", br, bg, bb);
+    this.grid.v3("uWorkspaceBg", wr, wg, wb);
     this.grid.v3("uGridColor", gr, gg, gb);
     this.grid.f("uShowGrid", r.showGrid ? 1 : 0);
+    this.grid.f("uShowBorder", r.showBorder !== false ? 1 : 0);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    if (this.solidCount === 0 && this.metaCount === 0) return;
+    if (this.totalCount === 0) return;
     const aaPad = 2 / r.ppu;
 
-    // 2. Solid layers
-    if (this.solidCount > 0) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(this.solid.prog);
-      this.shapeUniforms(this.solid, r, aaPad);
-      gl.bindVertexArray(this.solidVao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.solidCount);
-    }
-
-    // 3. Metaball layers
-    if (this.metaCount > 0) {
-      if (this.metaballSupported && this.ensureField(r.width, r.height)) {
-        // 3a. Additive field accumulation
+    // 2. Render batches in strict layer Z-order (solid & metaball interleaved as arranged in Calques).
+    for (const batch of this.batches) {
+      if (batch.count <= 0) continue;
+      if (batch.mode === "solid") {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(this.solid.prog);
+        this.shapeUniforms(this.solid, r, aaPad);
+        this.bindBatch(batch.offset);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+      } else if (this.metaballSupported && this.ensureField(r.width, r.height)) {
+        // Metaball pass 1: additive field accumulation
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.viewport(0, 0, r.width, r.height);
         gl.clearColor(0, 0, 0, 0);
@@ -282,10 +289,10 @@ export class GradientRenderer {
         gl.blendFunc(gl.ONE, gl.ONE);
         gl.useProgram(this.field.prog);
         this.shapeUniforms(this.field, r, aaPad);
-        gl.bindVertexArray(this.metaVao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.metaCount);
+        this.bindBatch(batch.offset);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
 
-        // 3b. Threshold resolve onto main framebuffer
+        // Metaball pass 2: threshold resolve onto main framebuffer
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, r.width, r.height);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -302,8 +309,8 @@ export class GradientRenderer {
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.useProgram(this.solid.prog);
         this.shapeUniforms(this.solid, r, aaPad);
-        gl.bindVertexArray(this.metaVao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.metaCount);
+        this.bindBatch(batch.offset);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
       }
     }
 
@@ -315,10 +322,8 @@ export class GradientRenderer {
     const gl = this.gl;
     [this.grid, this.solid, this.field, this.resolve].forEach((p) => gl.deleteProgram(p.prog));
     gl.deleteBuffer(this.quadBuf);
-    gl.deleteBuffer(this.solidBuf);
-    gl.deleteBuffer(this.metaBuf);
-    gl.deleteVertexArray(this.solidVao);
-    gl.deleteVertexArray(this.metaVao);
+    gl.deleteBuffer(this.instBuf);
+    gl.deleteVertexArray(this.instVao);
     gl.deleteVertexArray(this.emptyVao);
     gl.deleteTexture(this.paletteTex);
     if (this.fieldTex) gl.deleteTexture(this.fieldTex);
